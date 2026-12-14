@@ -121,6 +121,7 @@ summer_capacity_price = 4.50
 winter_capacity_price = 2.50
 enable_pfp_protection = True
 pfp_min_soc_pct = 0.15
+isone_reg_perf_score = 0.95
 
 if selected_market == "ISO-NE":
     st.sidebar.markdown("---")
@@ -189,6 +190,14 @@ if selected_market == "ISO-NE":
         help="Narragansett Electric Wholesale Distribution Tariff demand charges + hard on-peak no-charge constraint ($10.55/kW-mo on-peak penalty prevention)."
     )
     mileage_factor = st.sidebar.number_input("Regulation Mileage Ratio (miles/MW)", min_value=0.0, value=4.0, step=0.5, help="ISO-NE Regulation Service mileage ratio (miles/MW-hr), typically 3.0 to 5.0 miles/MW for battery storage.")
+    isone_reg_perf_score = st.sidebar.slider(
+        "Regulation Performance Score",
+        min_value=0.50,
+        max_value=1.00,
+        value=0.95,
+        step=0.01,
+        help="ISO-NE Regulation Interval Performance Score (0.0 to 1.0) applied to both Capacity and Service credits per ISO-NE Calculation Summary (v10.0)."
+    )
     st.sidebar.caption(
         "🚫 **On-peak (weekdays 14:00–19:00):** charging is **hard-blocked** when WDT is enabled "
         f"(${ISONE_Optimizer.ONPEAK_RATE}/kW-month)."
@@ -724,6 +733,7 @@ if st.session_state['data_df'] is not None:
                         winter_capacity_price_kw_month=winter_capacity_price,
                         enable_pfp_protection=enable_pfp_protection,
                         pfp_min_soc_pct=0.15,
+                        reg_performance_score=isone_reg_perf_score,
                     )
                 else:
                     optimizer = Generic_Optimizer(

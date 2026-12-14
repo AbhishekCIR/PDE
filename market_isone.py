@@ -84,6 +84,7 @@ class ISONE_Optimizer(BESS_Simulator_Base):
         winter_capacity_price_kw_month: float = 2.50,
         enable_pfp_protection: bool = True,
         pfp_min_soc_pct: float = 0.15,
+        reg_performance_score: float = 0.95,
         **kwargs
     ):
         super().__init__(
@@ -136,6 +137,9 @@ class ISONE_Optimizer(BESS_Simulator_Base):
                 self.capacity_price_kw_month * 1000.0 / self.DAYS_PER_MONTH
             )
         self.reg_cap_pct = float(kwargs.get("reg_cap_pct", reg_cap_pct))
+        self.reg_performance_score = float(np.clip(
+            kwargs.get("reg_performance_score", reg_performance_score), 0.0, 1.0
+        ))
         self.enable_reserves = bool(kwargs.get("enable_reserves", enable_reserves))
         self.apply_wdt_charges = bool(kwargs.get("apply_wdt_charges", apply_wdt_charges))
         self.max_reg_mw = max(0.0, (self.reg_cap_pct / 100.0) * self.power_mw)
@@ -460,14 +464,15 @@ class ISONE_Optimizer(BESS_Simulator_Base):
 
         terms = []
         for t in range(T_day):
-            # ISO-NE single symmetric regulation capability settlement
+            # ISO-NE single symmetric regulation capability settlement (scaled by Regulation Interval Performance Score)
             reg_cap_rev = (
-                reg_up[t] * price_reg_up[t]
+                reg_up[t] * price_reg_up[t] * self.reg_performance_score
             ) * timestep_hours
             reg_mileage = (
                 reg_up[t]
                 * price_reg_svc[t]
                 * self.mileage_factor
+                * self.reg_performance_score
                 * timestep_hours
             )
             reg_deg = (
@@ -575,15 +580,19 @@ class ISONE_Optimizer(BESS_Simulator_Base):
         if "Total_Reg_MW" not in df_out.columns:
             df_out["Total_Reg_MW"] = reg_up
 
-        # ISO-NE FERC Order 755 Two-Part Regulation Settlement:
-        # Effective Regulation Rate ($/MW-hr) = RMCCP (Capacity) + [Mileage_Ratio * RMPCP (Service)]
-        reg_rate = price_reg_up + (self.mileage_factor * price_reg_svc)
+        # ISO-NE FERC Order 755 Two-Part Regulation Settlement (per ISO-NE Calculation Summary):
+        # Effective Regulation Rate ($/MW-hr) = [RMCCP (Capacity) + (Mileage_Ratio * RMPCP (Service))] * Performance_Score
+        reg_rate = (price_reg_up + (self.mileage_factor * price_reg_svc)) * self.reg_performance_score
         df_out["Reg_Price"] = reg_rate
         df_out["Reg_Effective_Price"] = reg_rate
 
-        reg_cap_rev = df_out["Total_Reg_MW"] * price_reg_up * timestep_hours
+        reg_cap_rev = df_out["Total_Reg_MW"] * price_reg_up * self.reg_performance_score * timestep_hours
         reg_mileage = (
-            df_out["Total_Reg_MW"] * price_reg_svc * self.mileage_factor * timestep_hours
+            df_out["Total_Reg_MW"]
+            * price_reg_svc
+            * self.mileage_factor
+            * self.reg_performance_score
+            * timestep_hours
         )
         # Gross Regulation Market Revenue earned from ISO-NE:
         df_out["Regulation_Revenue"] = reg_cap_rev + reg_mileage
